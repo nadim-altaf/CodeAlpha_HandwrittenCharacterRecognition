@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Handwritten Character Recognition</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: "Segoe UI", system-ui, sans-serif; background: #f4f6fb; color: #1c2333; }
+  header { background: linear-gradient(120deg, #312e81, #4f46e5); color: #fff; padding: 2rem 1rem; text-align: center; }
+  header h1 { margin: 0; font-size: 1.8rem; }
+  header p { margin: .4rem 0 0; opacity: .85; }
+  main { max-width: 860px; margin: 1.5rem auto; padding: 0 1rem; display: grid; grid-template-columns: 1fr 1fr; gap: 1.2rem; }
+  .card { background: #fff; border: 1px solid #e2e6f0; border-radius: 16px; padding: 1.3rem; }
+  .modes { display: flex; background: #eef0f8; border-radius: 10px; padding: 4px; margin-bottom: 1rem; }
+  .modes button { flex: 1; background: none; color: #4b5570; }
+  .modes button.on { background: #fff; color: #312e81; box-shadow: 0 1px 3px #0002; }
+  canvas { width: 100%; aspect-ratio: 1; background: #fff; border: 2px dashed #c3c9de; border-radius: 12px; touch-action: none; cursor: crosshair; }
+  button, .upload { font: inherit; font-weight: 600; border: 0; border-radius: 8px; padding: .6rem 1rem; cursor: pointer; background: #eef0f8; color: #312e81; text-align: center; }
+  .actions { display: flex; gap: .6rem; margin-top: .8rem; }
+  .actions > * { flex: 1; }
+  .primary { background: #4f46e5; color: #fff; }
+  .upload input { position: absolute; opacity: 0; width: 1px; }
+  .big { font-size: 6rem; font-weight: 700; color: #4f46e5; line-height: 1.1; text-align: center; }
+  .muted { color: #69728a; font-size: .9rem; }
+  .row { display: grid; grid-template-columns: 2rem 1fr 3.5rem; align-items: center; gap: .6rem; margin: .5rem 0; }
+  .bar { height: 10px; background: #eef0f8; border-radius: 6px; overflow: hidden; }
+  .bar div { height: 100%; background: #4f46e5; }
+  #seen { width: 84px; height: 84px; image-rendering: pixelated; border-radius: 8px; background: #000; }
+  footer { text-align: center; padding: 0 1rem 2rem; }
+  @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Handwritten Character Recognition</h1>
+  <p>Draw or upload a single digit or letter and a neural network reads it.</p>
+</header>
+<main>
+  <section class="card">
+    <div class="modes">
+      <button type="button" class="on" data-mode="digits">Digits</button>
+      <button type="button" data-mode="characters">Letters and digits</button>
+    </div>
+    <canvas id="pad" width="400" height="400" aria-label="Drawing area"></canvas>
+    <div class="actions">
+      <button type="button" id="clear">Clear</button>
+      <label class="upload">Upload image<input type="file" id="file" accept="image/*"></label>
+      <button type="button" id="go" class="primary">Recognize</button>
+    </div>
+  </section>
+  <section class="card" aria-live="polite">
+    <div id="empty" class="muted">Your result will appear here.</div>
+    <div id="result" hidden>
+      <div class="big" id="best"></div>
+      <div id="list"></div>
+      <p class="muted">What the model sees (28 x 28 pixels):</p>
+      <img id="seen" alt="Processed input">
+    </div>
+  </section>
+</main>
+<footer class="muted">
+  Test accuracy: digits {{ "%.1f"|format(results.digits.accuracy * 100) }}% (MNIST),
+  letters and digits {{ "%.1f"|format(results.characters.accuracy * 100) }}% (EMNIST Balanced, 47 classes)
+</footer>
+<script>
+const pad = document.getElementById("pad"), ctx = pad.getContext("2d");
+let mode = "digits", drawing = false, used = false;
+
+function clearPad() {
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, pad.width, pad.height);
+  used = false;
+  document.getElementById("result").hidden = true;
+  message("Your result will appear here.");
+}
+function message(text) {
+  const box = document.getElementById("empty");
+  box.textContent = text;
+  box.hidden = false;
+}
+function point(e) {
+  const r = pad.getBoundingClientRect();
+  return [(e.clientX - r.left) * pad.width / r.width, (e.clientY - r.top) * pad.height / r.height];
+}
+pad.addEventListener("pointerdown", e => {
+  drawing = used = true;
+  pad.setPointerCapture(e.pointerId);
+  ctx.lineWidth = 28;
+  ctx.lineCap = ctx.lineJoin = "round";
+  ctx.strokeStyle = "#111";
+  ctx.beginPath();
+  const [x, y] = point(e);
+  ctx.moveTo(x, y);
+  ctx.lineTo(x + .1, y);
+  ctx.stroke();
+});
+pad.addEventListener("pointermove", e => {
+  if (!drawing) return;
+  ctx.lineTo(...point(e));
+  ctx.stroke();
+});
+for (const type of ["pointerup", "pointercancel"]) pad.addEventListener(type, () => drawing = false);
+
+async function recognize() {
+  if (!used) return message("Draw a character first.");
+  try {
+    const reply = await fetch("/predict", {
+      method: "POST",
+      headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({mode, image: pad.toDataURL("image/png")})
+    });
+    const data = await reply.json();
+    if (data.error) {
+      document.getElementById("result").hidden = true;
+      return message(data.error);
+    }
+    document.getElementById("empty").hidden = true;
+    document.getElementById("result").hidden = false;
+    document.getElementById("best").textContent = data.top[0].char;
+    document.getElementById("seen").src = data.seen;
+    const list = document.getElementById("list");
+    list.replaceChildren(...data.top.map(item => {
+      const percent = (item.confidence * 100).toFixed(1) + "%";
+      const row = document.createElement("div");
+      row.className = "row";
+      row.innerHTML = '<b></b><div class="bar"><div></div></div><span class="muted"></span>';
+      row.querySelector("b").textContent = item.char;
+      row.querySelector(".bar div").style.width = percent;
+      row.querySelector("span").textContent = percent;
+      return row;
+    }));
+  } catch {
+    message("Could not reach the app. Is it still running?");
+  }
+}
+document.getElementById("go").onclick = recognize;
+document.getElementById("clear").onclick = clearPad;
+document.getElementById("file").onchange = e => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const image = new Image();
+  image.onload = () => {
+    clearPad();
+    const scale = Math.min(pad.width / image.width, pad.height / image.height);
+    const w = image.width * scale, h = image.height * scale;
+    ctx.drawImage(image, (pad.width - w) / 2, (pad.height - h) / 2, w, h);
+    URL.revokeObjectURL(image.src);
+    used = true;
+    recognize();
+  };
+  image.onerror = () => message("Could not read that image.");
+  image.src = URL.createObjectURL(file);
+  e.target.value = "";
+};
+for (const button of document.querySelectorAll(".modes button")) {
+  button.onclick = () => {
+    mode = button.dataset.mode;
+    document.querySelectorAll(".modes button").forEach(b => b.classList.toggle("on", b === button));
+    if (used) recognize();
+  };
+}
+clearPad();
+</script>
+</body>
+</html>

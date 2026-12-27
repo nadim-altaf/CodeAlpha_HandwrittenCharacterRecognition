@@ -1,0 +1,7 @@
+tensorflow-cpu==2.22.1
+keras==3.16.0
+flask
+numpy
+pillow
+matplotlib
+pytest

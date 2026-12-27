@@ -1,0 +1,67 @@
+"""Web app. Run: python app.py, then open http://localhost:5000"""
+import base64
+import binascii
+import io
+import json
+from pathlib import Path
+
+import numpy as np
+from flask import Flask, jsonify, render_template, request
+from PIL import Image, UnidentifiedImageError
+from tensorflow import keras
+
+from preprocess import prepare
+
+HERE = Path(__file__).parent
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
+RESULTS = json.loads((HERE / "results.json").read_text())
+MODELS = {name: keras.models.load_model(HERE / "models" / f"{name}.keras")
+          for name in RESULTS}
+
+
+def read_image(data_url):
+    """Returns a grayscale array with light strokes on a dark background."""
+    raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
+    image = Image.open(io.BytesIO(raw)).convert("RGBA")
+    image.thumbnail((600, 600))
+    flat = Image.new("RGBA", image.size, "white")
+    flat.alpha_composite(image)
+    pixels = np.asarray(flat.convert("L"), dtype=np.float32)
+    if np.median(pixels) > 127:  # dark ink on light paper
+        pixels = 255 - pixels
+    pixels = np.clip(pixels - np.median(pixels), 0, None)  # remove the background
+    return pixels
+
+
+@app.get("/")
+def home():
+    return render_template("index.html", results=RESULTS)
+
+
+@app.post("/predict")
+def predict():
+    body = request.get_json(silent=True) or {}
+    mode = body.get("mode")
+    if mode not in MODELS:
+        return jsonify(error="Unknown mode."), 400
+    try:
+        pixels = read_image(body["image"])
+    except (KeyError, IndexError, AttributeError, ValueError, binascii.Error,
+            UnidentifiedImageError, Image.DecompressionBombError):
+        return jsonify(error="Could not read that image."), 400
+    small = prepare(pixels) if pixels.max() > 40 else None
+    if small is None:
+        return jsonify(error="Nothing to read. Draw a character first."), 400
+    prob = MODELS[mode](small[None, ..., None], training=False).numpy()[0]
+    classes = RESULTS[mode]["classes"]
+    top = [{"char": classes[i], "confidence": float(prob[i])}
+           for i in np.argsort(prob)[::-1][:3]]
+    seen = io.BytesIO()
+    Image.fromarray((small * 255).astype(np.uint8)).save(seen, "PNG")
+    return jsonify(top=top, seen="data:image/png;base64,"
+                   + base64.b64encode(seen.getvalue()).decode())
+
+
+if __name__ == "__main__":
+    app.run(port=5000)
