@@ -1,9 +1,10 @@
 # Handwritten Character Recognition
 
-A web app that reads a handwritten digit or letter, drawn on screen or uploaded as an image.
+A web app that reads handwritten characters, numbers and short words,
+drawn on screen or uploaded as an image.
 Built for CodeAlpha internship.
 
-![App screenshot](screenshots/letter_A.png)
+![App screenshot](screenshots/word.png)
 
 ## Models
 Two Convolutional Neural Networks (CNN) built with TensorFlow / Keras.
@@ -29,9 +30,14 @@ Then open http://localhost:5000. On macOS or Linux use `.venv/bin/python`.
 To train the models again: `python train.py`. To run the tests: `pytest`.
 
 ## Examples
-| Digit 7 | Digit 3 | Letter M |
-|---|---|---|
-| ![7](screenshots/seven.png) | ![3](screenshots/three.png) | ![M](screenshots/letter_M.png) |
+| Number | Single letter |
+|---|---|
+| ![number](screenshots/number.png) | ![letter](screenshots/letter_A.png) |
+
+## Reading words
+The writing is split at the empty spaces between characters, and each one is read by the CNN.
+Characters must not touch, so joined handwriting is not supported. Look-alikes such as O and 0
+can be confused.
 
 ## Project structure
 | File | Purpose |
@@ -49,4 +55,4 @@ MNIST from [fgnt/mnist](https://github.com/fgnt/mnist). EMNIST (original source:
 copy in [anandhkishan/Handwritten-Character-Recognition-using-CNN](https://github.com/anandhkishan/Handwritten-Character-Recognition-using-CNN).
 
 ## Future work
-Reading whole words and sentences with a CRNN (sequence model).
+Reading joined handwriting and sentences with a CRNN (sequence model).

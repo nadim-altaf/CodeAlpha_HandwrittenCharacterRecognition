@@ -10,7 +10,7 @@ from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
 from tensorflow import keras
 
-from preprocess import prepare
+from preprocess import prepare, split
 
 HERE = Path(__file__).parent
 app = Flask(__name__)
@@ -24,7 +24,7 @@ def read_image(data_url):
     """Returns a grayscale array with light strokes on a dark background."""
     raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
     image = Image.open(io.BytesIO(raw)).convert("RGBA")
-    image.thumbnail((600, 600))
+    image.thumbnail((1200, 600))
     flat = Image.new("RGBA", image.size, "white")
     flat.alpha_composite(image)
     pixels = np.asarray(flat.convert("L"), dtype=np.float32)
@@ -50,17 +50,23 @@ def predict():
     except (KeyError, IndexError, AttributeError, ValueError, binascii.Error,
             UnidentifiedImageError, Image.DecompressionBombError):
         return jsonify(error="Could not read that image."), 400
-    small = prepare(pixels) if pixels.max() > 40 else None
-    if small is None:
-        return jsonify(error="Nothing to read. Draw a character first."), 400
-    prob = MODELS[mode](small[None, ..., None], training=False).numpy()[0]
+    pieces = split(pixels) if pixels.max() > 40 else []
+    if not pieces:
+        return jsonify(error="Nothing to read. Write something first."), 400
+    if len(pieces) > 12:
+        return jsonify(error="Please write at most 12 characters."), 400
+    batch = np.stack([prepare(piece) for piece in pieces])[..., None]
+    probs = MODELS[mode](batch, training=False).numpy()
     classes = RESULTS[mode]["classes"]
-    top = [{"char": classes[i], "confidence": float(prob[i])}
-           for i in np.argsort(prob)[::-1][:3]]
-    seen = io.BytesIO()
-    Image.fromarray((small * 255).astype(np.uint8)).save(seen, "PNG")
-    return jsonify(top=top, seen="data:image/png;base64,"
-                   + base64.b64encode(seen.getvalue()).decode())
+    chars = []
+    for small, prob in zip(batch[..., 0], probs):
+        seen = io.BytesIO()
+        Image.fromarray((small * 255).astype(np.uint8)).save(seen, "PNG")
+        chars.append({
+            "top": [{"char": classes[i], "confidence": float(prob[i])}
+                    for i in np.argsort(prob)[::-1][:3]],
+            "seen": "data:image/png;base64," + base64.b64encode(seen.getvalue()).decode()})
+    return jsonify(text="".join(c["top"][0]["char"] for c in chars), chars=chars)
 
 
 if __name__ == "__main__":

@@ -20,3 +20,16 @@ def prepare(image):
     top, left = (28 - size[1]) // 2, (28 - size[0]) // 2
     canvas[top:top + size[1], left:left + size[0]] = np.asarray(small)
     return canvas / 255.0
+
+
+def split(image):
+    """Cut a line of writing into characters at the empty columns, left to right."""
+    image = np.asarray(image, dtype=np.float32)
+    ink = image > 0.25 * image.max()
+    used = np.concatenate([[False], ink.any(axis=0), [False]])
+    edges = np.flatnonzero(used[1:] != used[:-1])
+    pieces = []
+    for left, right in zip(edges[::2], edges[1::2]):
+        if ink[:, left:right].sum() >= 0.01 * ink.sum():  # ignore stray dots
+            pieces.append(image[:, left:right])
+    return pieces

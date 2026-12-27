@@ -34,7 +34,15 @@ def test_reads_a_drawn_one():
     ImageDraw.Draw(image).line([(200, 70), (200, 330)], fill="black", width=28)
     reply = post(data_url(image))
     assert reply.status_code == 200
-    assert reply.json["top"][0]["char"] == "1"
+    assert reply.json["text"] == "1"
+
+
+def test_reads_several_characters_left_to_right():
+    image = Image.new("L", (800, 400), "white")
+    draw = ImageDraw.Draw(image)
+    draw.line([(150, 70), (150, 330)], fill="black", width=22)
+    draw.line([(420, 90), (600, 90), (480, 330)], fill="black", width=22, joint="curve")
+    assert post(data_url(image)).json["text"] == "17"
 
 
 def test_blank_image_is_rejected():
