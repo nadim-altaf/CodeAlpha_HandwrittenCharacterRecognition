@@ -45,6 +45,21 @@ def test_reads_several_characters_left_to_right():
     assert post(data_url(image)).json["text"] == "17"
 
 
+def test_wide_gap_becomes_a_space():
+    image = Image.new("L", (800, 400), "white")
+    draw = ImageDraw.Draw(image)
+    for x in (100, 180, 650):
+        draw.line([(x, 100), (x, 300)], fill="black", width=22)
+    assert post(data_url(image)).json["text"] == "11 1"
+
+
+def test_letters_mode_never_returns_a_digit():
+    image = Image.new("L", (400, 400), "white")
+    ImageDraw.Draw(image).ellipse([120, 80, 280, 320], outline="black", width=22)
+    reply = post(data_url(image), "letters")
+    assert not any(guess["char"].isdigit() for guess in reply.json["chars"][0]["top"])
+
+
 def test_blank_image_is_rejected():
     assert post(data_url(Image.new("L", (400, 400), "white"))).status_code == 400
 

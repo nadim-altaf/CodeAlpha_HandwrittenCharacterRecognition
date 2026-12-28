@@ -62,40 +62,36 @@ def load(dataset):
     return parts[0], parts[1], classes
 
 
-def build_model(n_classes):
-    return keras.Sequential([
+def build_model(n_classes, convs=1):
+    """A small CNN. The 47-class model uses two convolutions per block."""
+    stack = [
         keras.Input((28, 28, 1)),
         # small random changes, used only while training
         layers.RandomRotation(0.03, fill_mode="constant"),
         layers.RandomTranslation(0.07, 0.07, fill_mode="constant"),
         layers.RandomZoom(0.08, fill_mode="constant"),
-        layers.Conv2D(32, 3, padding="same", use_bias=False),
-        layers.BatchNormalization(), layers.ReLU(),
-        layers.MaxPooling2D(),
-        layers.Conv2D(64, 3, padding="same", use_bias=False),
-        layers.BatchNormalization(), layers.ReLU(),
-        layers.MaxPooling2D(),
-        layers.Conv2D(128, 3, padding="same", use_bias=False),
-        layers.BatchNormalization(), layers.ReLU(),
-        layers.MaxPooling2D(),
-        layers.Flatten(),
-        layers.Dense(256, activation="relu"),
-        layers.Dropout(0.4),
-        layers.Dense(n_classes, activation="softmax"),
-    ])
+    ]
+    for filters in [32, 64, 128]:
+        for _ in range(convs):
+            stack += [layers.Conv2D(filters, 3, padding="same", use_bias=False),
+                      layers.BatchNormalization(), layers.ReLU()]
+        stack.append(layers.MaxPooling2D())
+    stack += [layers.Flatten(), layers.Dense(256, activation="relu"), layers.Dropout(0.4),
+              layers.Dense(n_classes, activation="softmax")]
+    return keras.Sequential(stack)
 
 
 def main():
     keras.utils.set_random_seed(42)
     results = {}
     (HERE / "models").mkdir(exist_ok=True)
-    for dataset, epochs in [("digits", 12), ("characters", 15)]:
+    for dataset, epochs, convs in [("digits", 12, 1), ("characters", 20, 2)]:
         (x, y), (x_test, y_test), classes = load(dataset)
         # hold out 10% of the training data to watch progress; test data stays unseen
         order = np.random.permutation(len(x))
         cut = len(x) // 10
         val, fit = order[:cut], order[cut:]
-        model = build_model(len(classes))
+        model = build_model(len(classes), convs)
         model.compile(optimizer="adam", loss="sparse_categorical_crossentropy",
                       metrics=["accuracy"])
         model.fit(x[fit], y[fit], validation_data=(x[val], y[val]), epochs=epochs,

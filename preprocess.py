@@ -23,13 +23,20 @@ def prepare(image):
 
 
 def split(image):
-    """Cut a line of writing into characters at the empty columns, left to right."""
+    """Cut a line of writing into characters at the empty columns, left to right.
+
+    Returns (character image, starts_new_word) pairs. A wide gap starts a new word.
+    """
     image = np.asarray(image, dtype=np.float32)
     ink = image > 0.25 * image.max()
+    rows = np.flatnonzero(ink.any(axis=1))
+    height = rows[-1] - rows[0] + 1
     used = np.concatenate([[False], ink.any(axis=0), [False]])
     edges = np.flatnonzero(used[1:] != used[:-1])
-    pieces = []
+    pieces, end = [], None
     for left, right in zip(edges[::2], edges[1::2]):
         if ink[:, left:right].sum() >= 0.01 * ink.sum():  # ignore stray dots
-            pieces.append(image[:, left:right])
+            new_word = end is not None and left - end > height
+            pieces.append((image[:, left:right], bool(new_word)))
+            end = right
     return pieces

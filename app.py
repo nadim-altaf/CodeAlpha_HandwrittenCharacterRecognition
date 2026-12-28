@@ -20,6 +20,10 @@ MODELS = {name: keras.models.load_model(HERE / "models" / f"{name}.keras")
           for name in RESULTS}
 
 
+# "letters" uses the 47-class model with the ten digits switched off
+MODES = {"digits": "digits", "letters": "characters", "characters": "characters"}
+
+
 def read_image(data_url):
     """Returns a grayscale array with light strokes on a dark background."""
     raw = base64.b64decode(data_url.split(",", 1)[1], validate=True)
@@ -43,7 +47,7 @@ def home():
 def predict():
     body = request.get_json(silent=True) or {}
     mode = body.get("mode")
-    if mode not in MODELS:
+    if mode not in MODES:
         return jsonify(error="Unknown mode."), 400
     try:
         pixels = read_image(body["image"])
@@ -55,18 +59,24 @@ def predict():
         return jsonify(error="Nothing to read. Write something first."), 400
     if len(pieces) > 12:
         return jsonify(error="Please write at most 12 characters."), 400
-    batch = np.stack([prepare(piece) for piece in pieces])[..., None]
-    probs = MODELS[mode](batch, training=False).numpy()
-    classes = RESULTS[mode]["classes"]
+    batch = np.stack([prepare(piece) for piece, _ in pieces])[..., None]
+    name = MODES[mode]
+    probs = MODELS[name](batch, training=False).numpy()
+    classes = RESULTS[name]["classes"]
+    if mode == "letters":
+        probs = probs * np.array([not c.isdigit() for c in classes])
+        probs = probs / np.maximum(probs.sum(axis=1, keepdims=True), 1e-12)
     chars = []
-    for small, prob in zip(batch[..., 0], probs):
+    for small, prob, (_, new_word) in zip(batch[..., 0], probs, pieces):
         seen = io.BytesIO()
         Image.fromarray((small * 255).astype(np.uint8)).save(seen, "PNG")
         chars.append({
+            "new_word": new_word,
             "top": [{"char": classes[i], "confidence": float(prob[i])}
                     for i in np.argsort(prob)[::-1][:3]],
             "seen": "data:image/png;base64," + base64.b64encode(seen.getvalue()).decode()})
-    return jsonify(text="".join(c["top"][0]["char"] for c in chars), chars=chars)
+    text = "".join((" " if c["new_word"] else "") + c["top"][0]["char"] for c in chars)
+    return jsonify(text=text, chars=chars)
 
 
 if __name__ == "__main__":
