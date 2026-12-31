@@ -1,7 +1,7 @@
 tensorflow-cpu==2.22.1
 keras==3.16.0
 flask
-numpy
+numpy==2.5.3
 pillow
 matplotlib
 pytest
