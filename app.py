@@ -10,7 +10,7 @@ from flask import Flask, jsonify, render_template, request
 from PIL import Image, UnidentifiedImageError
 from tensorflow import keras
 
-from preprocess import prepare, split
+from preprocess import clean, prepare, split, thicken
 
 HERE = Path(__file__).parent
 app = Flask(__name__)
@@ -31,11 +31,7 @@ def read_image(data_url):
     image.thumbnail((1200, 600))
     flat = Image.new("RGBA", image.size, "white")
     flat.alpha_composite(image)
-    pixels = np.asarray(flat.convert("L"), dtype=np.float32)
-    if np.median(pixels) > 127:  # dark ink on light paper
-        pixels = 255 - pixels
-    pixels = np.clip(pixels - np.median(pixels), 0, None)  # remove the background
-    return pixels
+    return clean(flat.convert("L"))
 
 
 @app.get("/")
@@ -59,7 +55,7 @@ def predict():
         return jsonify(error="Nothing to read. Write something first."), 400
     if len(pieces) > 12:
         return jsonify(error="Please write at most 12 characters."), 400
-    batch = np.stack([prepare(piece) for piece, _ in pieces])[..., None]
+    batch = np.stack([prepare(thicken(piece)) for piece, _ in pieces])[..., None]
     name = MODES[mode]
     probs = MODELS[name](batch, training=False).numpy()
     classes = RESULTS[name]["classes"]

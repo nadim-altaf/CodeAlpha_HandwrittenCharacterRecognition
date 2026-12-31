@@ -60,6 +60,22 @@ def test_letters_mode_never_returns_a_digit():
     assert not any(guess["char"].isdigit() for guess in reply.json["chars"][0]["top"])
 
 
+def test_reads_characters_that_lean_over_each_other():
+    image = Image.new("L", (800, 400), "white")
+    draw = ImageDraw.Draw(image)
+    draw.line([(200, 90), (400, 90), (250, 330)], fill="black", width=22, joint="curve")  # 7
+    draw.line([(392, 165), (392, 340)], fill="black", width=22)  # 1 under the 7's bar
+    assert post(data_url(image)).json["text"] == "71"
+
+
+def test_reads_thin_writing_on_shaded_paper():
+    shade = np.tile(np.linspace(230, 110, 800), (400, 1))
+    image = Image.fromarray(shade.astype(np.uint8))
+    ImageDraw.Draw(image).line([(600, 80), (600, 320)], fill=30, width=7)
+    reply = post(data_url(image))
+    assert reply.json["text"] == "1"
+
+
 def test_blank_image_is_rejected():
     assert post(data_url(Image.new("L", (400, 400), "white"))).status_code == 400
 

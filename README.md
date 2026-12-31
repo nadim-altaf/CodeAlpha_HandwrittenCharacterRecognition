@@ -42,10 +42,21 @@ To train the models again: `python train.py`. To run the tests: `pytest`.
 | ![number](screenshots/number.png) | ![letter](screenshots/letter_A.png) |
 
 ## Reading words
-The writing is split at the empty spaces between characters, and each one is read by the CNN.
-A wide gap is read as a space.
-Characters must not touch, so joined handwriting is not supported. Look-alikes such as O and 0
-can be confused.
+Each connected shape is read as one character, so characters may lean over each other but
+must not touch. A wide gap is read as a space. Joined handwriting is not supported.
+Characters the model is unsure about are highlighted.
+
+Photos are cleaned first to remove uneven lighting, and thin pen strokes are widened.
+
+Tested on 500 four-digit numbers built from MNIST test images (whole number correct):
+
+| Writing | Before | Now |
+|---|---|---|
+| Neatly spaced | 93.8% | 94.0% |
+| Close and overlapping | 10.0% | 93.6% |
+| Simulated photo on paper | 3.0% | 93.2% |
+
+These are generated test images, not real photos.
 
 ## Project structure
 | File | Purpose |
